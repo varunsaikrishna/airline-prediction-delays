@@ -1,0 +1,294 @@
+---
+title: "US Domestic Flight Delay Prediction – Data Visualisation"
+author: "Varun"
+output:
+  html_document:
+    keep_md: yes
+  pdf_document: default
+---
+
+## Introduction
+
+This notebook presents a summary of the exploratory data analysis conducted as part of the flight delay prediction project.
+
+![](dataviz_files/figure-html/carriers.png)
+
+Flight delays are a frequently occurring reality of commercial air travel. In 2017, 23% of all domestic flights in the United States — over a million flights — were delayed. Flights are considered on-time if they arrive fewer than 15 minutes after their scheduled arrival time, according to the United States Bureau of Transportation Statistics.
+
+Delayed flights cause significant disruption: passengers may miss connections, arrive late for critical meetings, or face extended waits at airports. Despite this, many popular flight booking websites such as kayak.com, skyscanner.net, and hipmunk.com do not surface predicted delay information to help travellers make more informed choices. Google Flights only recently added a delay-prediction feature, as reported by Tech Crunch in January 2018. Knowing the likelihood of a given flight being delayed would help people make better decisions when booking.
+
+**The aim of this project was to use historical data to develop a model for a flight delay prediction system** — one that provides delay probability information at the time of booking to help passengers avoid delayed flights. The model is deployed within a system that accepts basic flight details and displays predicted delay likelihoods to allow comparisons across airlines.
+
+*This notebook focuses on data visualisation and exploratory data analysis (EDA).*
+
+---
+
+## Data
+
+The US Department of Transportation publishes domestic flight performance data by month. Over time, changes in airline procedures, regulations, scheduling systems, and demand make older data less relevant for predicting 2018 delays. Using data from only the most recent month would miss seasonal and month-specific patterns. Accordingly, all 12 months of 2017 data were used.
+
+---
+
+## Investigation
+
+The 2017 dataset contains 5,674,621 observations on flights between 320 airports operated by 12 carriers, approximately 680 MB in raw CSV format — compressed to a convenient 47 MB RData file using R's built-in serialisation.
+
+The following results use data preprocessed with `source("scripts/mainForAnalysis.R")`.
+
+---
+
+```{r include=FALSE}
+# Set the working directory to the project root before sourcing
+setwd(getwd())
+source("scripts/mainForAnalysis.R")
+```
+
+Take a look at the preprocessed data. It contains four distinct data types: numeric, categorical, binary, and date. The presence of a date feature immediately suggests the possibility of time-series plots showing how delay patterns evolve over time.
+
+```{r echo=FALSE}
+str(dataForAnalysisOfCausesOfDelay)
+```
+
+Out of approximately 5.7 million flight observations, 1,029,474 were delayed by 15 minutes or more — a naive delay probability of roughly 20%.
+
+Delay cause information is stored in numeric format: a value of `15` in `CARRIER_DELAY` means that carrier-related issues contributed 15 minutes of delay. The table below summarises each cause:
+
+| Reason for Delay | Description |
+|------------------|-------------|
+| Carrier | Issues within the airline's control: maintenance, crew problems, aircraft cleaning, baggage loading, fuelling. |
+| Extreme Weather | Tornadoes, blizzards, hurricanes. |
+| Late Aircraft | The previous flight with the same aircraft arrived late, cascading into the current flight's delay. |
+| National Aviation System | Non-extreme weather, airport operations, heavy traffic volume, air traffic control. |
+| Security | Evacuation of terminal, re-boarding after a security breach, extended screening queues. |
+
+```{r echo=FALSE, fig.height=6, fig.width=10, message=FALSE, warning=FALSE}
+analyzeCausesOfDelay(dataForAnalysisOfCausesOfDelay)
+```
+
+The three largest causes of delay are the National Aviation System, late aircraft, and carrier issues. This makes intuitive sense: a delayed aircraft creates a cascading effect on subsequent flights. Carrier-related delays are also susceptible to human error, since workers are responsible for maintenance, baggage handling, and fuelling. It was also observed that most delayed flights were attributed to more than one cause simultaneously.
+
+---
+
+### Average Length of Delay per Carrier
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+data <- dataForAnalysisOfCausesOfDelay
+
+# Compute per-carrier average delay
+data$AVE_DELAY_CARRIER <- ave(data$ARR_DELAY, data$CARRIER)
+
+g <- ggplot(data, aes(x = reorder(data$CARRIER, -data$AVE_DELAY_CARRIER),
+                      y = data$AVE_DELAY_CARRIER,
+                      group = 1)) +
+  geom_text(label = round(data$AVE_DELAY_CARRIER, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  geom_line() +
+  geom_point() +
+  theme_light() +
+  ggtitle("Average Length of Delay per Carrier") +
+  xlab("Carrier") + ylab("Average Length of Delay (minutes)") +
+  theme(plot.title   = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text    = element_text(size = 12),
+        axis.title.x = element_text(color = "black", size = 13, face = "bold", vjust = -0.35),
+        axis.title.y = element_text(color = "black", size = 13, face = "bold", vjust = 0.35))
+g
+```
+
+Virgin America (VX), JetBlue (B6), and ExpressJet (EV) have the longest average delays and highest proportions of delayed flights. United (UA), Delta (DL), Alaska (AS), and Hawaiian (HA) perform best. Market share appears to play a role: major carriers like Delta, United, and American Airlines — which have the largest domestic market shares — tend to have lower average delays.
+
+The table below is sourced from [The Statistics Portal: Domestic market share of leading US airlines, April 2017–March 2018](https://www.statista.com/statistics/250577/domestic-market-share-of-leading-us-airlines/).
+
+![](dataviz_files/figure-html/USDomesticFlightsMarketShare.png)
+
+---
+
+### Proportion of Flights Delayed per Carrier
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+delayedFlights <- data[data$ARR_DEL15 == "1", ]
+
+numOfDelayedFlights        <- count(delayedFlights, CARRIER)
+numOfFlights               <- count(data,           CARRIER)
+proportionOfDelayedFlights <- numOfDelayedFlights$n / numOfFlights$n
+
+g <- ggplot(numOfFlights,
+            aes(x   = reorder(numOfFlights$CARRIER, -proportionOfDelayedFlights),
+                y   = proportionOfDelayedFlights,
+                col = proportionOfDelayedFlights,
+                group = 1)) +
+  geom_text(label = round(proportionOfDelayedFlights, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  ggtitle("Proportion of Flights Delayed per Carrier") +
+  xlab("Carrier") + ylab("Proportion of Flights Delayed") +
+  geom_point() + geom_line() + theme_light() +
+  theme(legend.position = "none",
+        plot.title   = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text    = element_text(size = 12),
+        axis.title.x = element_text(color = "black", size = 13, face = "bold", vjust = -0.35),
+        axis.title.y = element_text(color = "black", size = 13, face = "bold", vjust = 0.35))
+g
+```
+
+This chart closely mirrors the average-delay chart above, confirming which carriers are most prone to delays.
+
+---
+
+### Proportion of Flights Delayed per Month
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+numOfDelayedFlights        <- count(delayedFlights, MONTH)
+numOfFlights               <- count(data,           MONTH)
+proportionOfDelayedFlights <- numOfDelayedFlights$n / numOfFlights$n
+
+g <- ggplot(numOfFlights,
+            aes(x   = numOfFlights$MONTH,
+                y   = proportionOfDelayedFlights,
+                col = proportionOfDelayedFlights,
+                group = 1)) +
+  geom_text(label = round(proportionOfDelayedFlights, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  ggtitle("Proportion of Flights Delayed per Month") +
+  xlab("Month") + ylab("Proportion of Flights Delayed") +
+  geom_point() + geom_line() + theme_light() +
+  theme(legend.position = "none",
+        plot.title   = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text    = element_text(size = 12),
+        axis.title.x = element_text(color = "black", size = 13, face = "bold", vjust = -0.35),
+        axis.title.y = element_text(color = "black", size = 13, face = "bold", vjust = 0.35))
+g
+```
+
+Delay proportions peak in June, July, and August — the summer months. Hot air is less dense, generating less wing lift, which makes takeoffs harder and leads airlines to delay or cancel flights when temperatures are extreme. November was the best month for travellers, showing the shortest average delay and lowest delay proportion.
+
+---
+
+### Proportion of Flights Delayed per Day of Week
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+numOfDelayedFlights        <- count(delayedFlights, DAY_OF_WEEK)
+numOfFlights               <- count(data,           DAY_OF_WEEK)
+proportionOfDelayedFlights <- numOfDelayedFlights$n / numOfFlights$n
+
+g <- ggplot(numOfFlights,
+            aes(x    = numOfFlights$DAY_OF_WEEK,
+                y    = proportionOfDelayedFlights,
+                fill = numOfFlights$DAY_OF_WEEK,
+                col  = numOfFlights$DAY_OF_WEEK)) +
+  geom_text(label = round(proportionOfDelayedFlights, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  geom_bar(stat = "identity", width = 0.5) +
+  ggtitle("Proportion of Flights Delayed per Day of Week") +
+  xlab("Day of Week") + ylab("Proportion of Flights Delayed") +
+  geom_point() + geom_line() + theme_light() +
+  theme(legend.position = "none",
+        plot.title = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text  = element_text(size = 12),
+        axis.title.x = element_text(color = "black", size = 13, face = "bold", vjust = -0.35),
+        axis.title.y = element_text(color = "black", size = 13, face = "bold", vjust = 0.35))
+g
+```
+
+Mondays and Fridays have the highest delay proportions, consistent with high business-travel volumes on these days. Saturdays have the lowest delay rates.
+
+---
+
+### Proportion of Flights Delayed across Departure Hour
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+numOfDelayedFlights        <- count(delayedFlights, DEP_TIME_BINS)
+numOfFlights               <- count(data,           DEP_TIME_BINS)
+proportionOfDelayedFlights <- numOfDelayedFlights$n / numOfFlights$n
+
+g <- ggplot(numOfFlights,
+            aes(x = numOfFlights$DEP_TIME_BINS,
+                y = proportionOfDelayedFlights,
+                group = 1)) +
+  geom_text(label = round(proportionOfDelayedFlights, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  ggtitle("Proportion of Flights Delayed across Departure Hour") +
+  xlab("Departure Hour") + ylab("Proportion of Flights Delayed") +
+  geom_point() + geom_line() + theme_light() +
+  theme(plot.title   = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text.x  = element_text(angle = 90, hjust = 1))
+g
+```
+
+```{r echo=FALSE, fig.height=6, fig.width=10}
+numOfDelayedFlights        <- count(delayedFlights, ARR_TIME_BINS)
+numOfFlights               <- count(data,           ARR_TIME_BINS)
+proportionOfDelayedFlights <- numOfDelayedFlights$n / numOfFlights$n
+
+p <- ggplot(numOfFlights,
+            aes(x = numOfFlights$ARR_TIME_BINS,
+                y = proportionOfDelayedFlights,
+                group = 1)) +
+  geom_text(label = round(proportionOfDelayedFlights, digits = 2),
+            hjust = 0.5, vjust = -0.75, color = "black", size = 4) +
+  ggtitle("Proportion of Flights Delayed across Arrival Hour") +
+  xlab("Arrival Hour") + ylab("Proportion of Flights Delayed") +
+  geom_point() + geom_line() + theme_light() +
+  theme(plot.title  = element_text(size = 18, face = "bold", vjust = 3),
+        axis.text.x = element_text(angle = 90, hjust = 1))
+p
+```
+
+Both charts show a clear intra-day trend: delay rates climb steadily through the day, peaking around 20:00–21:00. The high early-morning proportions are somewhat misleading given the small number of flights in those hours. The overall increase is largely driven by the accumulation of delays from earlier in the day.
+
+---
+
+## Feature Engineering Notes
+
+The above visualisations informed the following feature engineering decisions:
+
+- **Minutes after midnight**: Scheduled departure and arrival times (HHMM format) were converted to total minutes after midnight to capture the linear relationship between time-of-day and delay risk.
+- **Squared time features**: Added to test for quadratic patterns; ultimately dropped as they did not improve balanced accuracy.
+- **Airport size**: Total 2017 departures per airport were added as origin and destination features to proxy congestion. These were dropped after they reduced balanced accuracy to ~0.59 and rarely appeared in the top-20 variable importance rankings.
+- **Time bins**: CRS_ARR_TIME, CRS_DEP_TIME, MONTH, DAY_OF_WEEK, and DAY_OF_MONTH were discretised into bins so that models can capture non-linear patterns without relying on parametric assumptions.
+
+---
+
+## Methodology
+
+![methodology](dataviz_files/figure-html/methodology.png)
+
+---
+
+## Summary of Results
+
+![summarytable](dataviz_files/figure-html/summarytable.png)
+
+Regularised logistic regression outperforms standard logistic regression because the high-dimensional OHE feature space introduces overfitting risk; the L1 penalty counteracts this. C5.0 is competitive because it performs implicit variable selection and can capture high-order feature interactions.
+
+Among tree-based models, XGBoost is the clear winner — achieving 61.3% overall accuracy and 62.5% balanced accuracy on the test set, while training in just 20.9 seconds. GBM is the closest competitor, but XGBoost's regularisation framework provides better control over overfitting. CART and C5.0 are noticeably weaker against gradient-boosting algorithms.
+
+The best models overall are: **Stacked (Logistic)**, **XGBoost**, and **Stacked (Regularised Logistic)**, all achieving a balanced accuracy of approximately 0.626. This corresponds to:
+- **Sensitivity 61.1%** — correctly identified on-time flights
+- **Specificity 64.2%** — correctly identified delayed flights
+
+Compared to the naive 23% base rate for delays, the model improves the probability of correctly predicting a delayed flight from 23% to 64.2% — a 41 percentage-point improvement.
+
+---
+
+## Application of the Model
+
+The model is wrapped in a `compareCarrierDelays()` function that accepts a route, date, and time, then plots delay predictions for all carriers that operated that route in 2017, alongside historical flight volume for context.
+
+Red bars indicate predicted delays; green bars indicate predicted on-time arrivals. Bar length reflects model confidence.
+
+For 30,000 test flights, the model achieved an overall accuracy of **62.2%**.
+
+![applicationofmodel1](dataviz_files/figure-html/applicationofmodel1.png)
+
+*Figure 10: Overview of inputs and outputs of the Flight Delay Prediction System.*
+
+![applicationofmodel2](dataviz_files/figure-html/applicationofmodel2.png)
+
+*Figure 11: Output for a flight from Atlanta (ATL) to Los Angeles (LAX), departing 12:50, arriving 14:51, Saturday 28 April.*
+
+---
+
+## Conclusion
+
+The best model (XGBoost, trained on 70,000 flights) achieved an AUC of 68.1%. When benchmarked against a 2016 flight delay prediction competition hosted by CrowdAnalytix — which used similar BTS data from 2014–2015 — this result would have ranked **19th out of 664 submissions** (the winning AUC was 70.9%). Although the datasets are not identical, this comparison suggests that the project results are competitive, and further gains could be achieved through additional feature engineering, ensemble methods, or neural architecture search.
+
+Beyond model performance, a key contribution of this project is the functional prediction system: by restricting features to those available at booking time, the model can be deployed in a real booking workflow. The system correctly classifies 62.2% of flights as delayed or on-time — a meaningful improvement over the 23% naive baseline — and presents results in an intuitive comparative format that helps passengers choose airlines with lower delay risk.
